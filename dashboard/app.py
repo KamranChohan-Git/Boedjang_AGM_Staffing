@@ -2,7 +2,8 @@
 import sys
 import math
 from pathlib import Path
-
+import plotly.express as px
+import plotly.graph_objects as go
 import pandas as pd
 import streamlit as st
 
@@ -396,6 +397,305 @@ st.caption(
     "not direct hiring or termination instructions."
 )
 
+# =========================================================
+# MONTHLY TREND ANALYSIS
+# =========================================================
+
+st.divider()
+st.header("Monthly Trend Analysis")
+
+# Get monthly financial data
+monthly_trend = financial_data["financial_analysis"].copy()
+
+# Apply outlet filter
+monthly_trend = monthly_trend[
+    monthly_trend["outlet_id"].isin(selected_outlets)
+].copy()
+
+# Apply month filter
+if selected_months and "All Months" not in selected_months:
+    monthly_trend = monthly_trend[
+        monthly_trend["month"].astype(str).isin(selected_months)
+    ].copy()
+
+# Prepare month label
+monthly_trend["month_label"] = monthly_trend["month"].astype(str)
+
+# Sort chronologically
+monthly_trend = monthly_trend.sort_values("month")
+
+
+# ---------------------------------------------------------
+# A. MONTHLY REVENUE TREND
+# ---------------------------------------------------------
+
+st.subheader("Monthly Revenue Trend")
+
+if not monthly_trend.empty:
+
+    fig_revenue = px.line(
+        monthly_trend,
+        x="month_label",
+        y="monthly_revenue",
+        color=monthly_trend["outlet_id"].astype(str),
+        markers=True,
+        labels={
+            "month_label": "Month",
+            "monthly_revenue": "Monthly Revenue (IDR)",
+            "color": "Outlet"
+        }
+    )
+
+    fig_revenue.update_traces(
+        line=dict(width=2.5),
+        marker=dict(size=7),
+        hovertemplate=(
+            "Month: %{x}<br>"
+            "Revenue: Rp%{y:,.0f}"
+            "<extra></extra>"
+        )
+    )
+
+    fig_revenue.update_layout(
+        template="plotly_white",
+        height=400,
+        margin=dict(l=20, r=20, t=20, b=20),
+        hovermode="x unified",
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="left",
+            x=0
+        ),
+        xaxis_title="Month",
+        yaxis_title="Revenue (IDR)",
+        yaxis=dict(tickformat=",.0f"),
+    )
+
+    st.plotly_chart(
+        fig_revenue,
+        use_container_width=True
+    )
+
+else:
+    st.info("No monthly revenue data available.")
+
+
+# ---------------------------------------------------------
+# B. MONTHLY SCR TREND
+# ---------------------------------------------------------
+
+st.subheader("Monthly Staff Cost Ratio Trend")
+
+if not monthly_trend.empty:
+
+    fig_scr = px.line(
+        monthly_trend,
+        x="month_label",
+        y="staff_cost_ratio",
+        color=monthly_trend["outlet_id"].astype(str),
+        markers=True,
+        labels={
+            "month_label": "Month",
+            "staff_cost_ratio": "Staff Cost Ratio (%)",
+            "color": "Outlet"
+        }
+    )
+
+    # Add selected SCR threshold
+    fig_scr.add_hline(
+        y=threshold,
+        line_dash="dash",
+        line_color="red",
+        annotation_text=f"Threshold: {threshold:.2f}%",
+        annotation_position="top right"
+    )
+
+    fig_scr.update_traces(
+        line=dict(width=2.5),
+        marker=dict(size=7),
+        hovertemplate=(
+            "Month: %{x}<br>"
+            "SCR: %{y:.2f}%"
+            "<extra></extra>"
+        )
+    )
+
+    fig_scr.update_layout(
+        template="plotly_white",
+        height=400,
+        margin=dict(l=20, r=20, t=20, b=20),
+        hovermode="x unified",
+        legend=dict(
+            orientation="h",
+            yanchor="bottom",
+            y=1.02,
+            xanchor="left",
+            x=0
+        ),
+        xaxis_title="Month",
+        yaxis_title="Staff Cost Ratio (%)",
+        yaxis=dict(ticksuffix="%")
+    )
+
+    st.plotly_chart(
+        fig_scr,
+        use_container_width=True
+    )
+
+else:
+    st.info("No monthly SCR data available.")
+
+# =========================================================
+# MONTHLY DETAIL TABLE WITH PAGINATION
+# =========================================================
+
+st.divider()
+st.header("Monthly Financial Details")
+
+st.caption(
+    "Detailed monthly revenue, estimated staff cost, "
+    "and staff cost ratio for each outlet."
+)
+
+# Prepare monthly detail data
+monthly_detail = monthly_trend[
+    [
+        "outlet_id",
+        "month_label",
+        "monthly_revenue",
+        "monthly_staff_cost",
+        "staff_cost_ratio"
+    ]
+].copy()
+
+monthly_detail = monthly_detail.rename(
+    columns={
+        "outlet_id": "Outlet",
+        "month_label": "Month",
+        "monthly_revenue": "Monthly Revenue",
+        "monthly_staff_cost": "Estimated Monthly Staff Cost",
+        "staff_cost_ratio": "SCR"
+    }
+)
+
+# Sort by month and outlet
+monthly_detail = monthly_detail.sort_values(
+    ["Month", "Outlet"]
+).reset_index(drop=True)
+
+
+if monthly_detail.empty:
+
+    st.info("No monthly records available.")
+
+else:
+
+    # Pagination settings
+    records_per_page = 10
+    total_records = len(monthly_detail)
+
+    total_pages = math.ceil(
+        total_records / records_per_page
+    )
+
+    # Initialize page state
+    if "monthly_detail_page" not in st.session_state:
+        st.session_state.monthly_detail_page = 0
+
+    # Keep page number valid after filter changes
+    st.session_state.monthly_detail_page = min(
+        st.session_state.monthly_detail_page,
+        total_pages - 1
+    )
+
+    current_page = st.session_state.monthly_detail_page
+
+    start_index = current_page * records_per_page
+    end_index = min(
+        start_index + records_per_page,
+        total_records
+    )
+
+    # Get current page
+    page_data = monthly_detail.iloc[
+        start_index:end_index
+    ].copy()
+
+    # Format numeric values
+    page_data["Monthly Revenue"] = (
+        page_data["Monthly Revenue"].apply(
+            lambda x: f"Rp{x:,.0f}" if pd.notna(x) else "N/A"
+        )
+    )
+
+    page_data["Estimated Monthly Staff Cost"] = (
+        page_data["Estimated Monthly Staff Cost"].apply(
+            lambda x: f"Rp{x:,.0f}" if pd.notna(x) else "N/A"
+        )
+    )
+
+    page_data["SCR"] = (
+        page_data["SCR"].apply(
+            lambda x: f"{x:,.2f}%" if pd.notna(x) else "N/A"
+        )
+    )
+
+    # Table information
+    st.caption(
+        f"Showing {start_index + 1:,}–{end_index:,} "
+        f"of {total_records:,} records"
+    )
+
+    st.dataframe(
+        page_data,
+        use_container_width=True,
+        hide_index=True
+    )
+
+    # Pagination buttons
+    def previous_month_page():
+        st.session_state.monthly_detail_page = max(
+            0,
+            st.session_state.monthly_detail_page - 1
+        )
+
+    def next_month_page():
+        st.session_state.monthly_detail_page = min(
+            total_pages - 1,
+            st.session_state.monthly_detail_page + 1
+        )
+
+    col_prev, col_page, col_next = st.columns(
+        [1, 2, 1]
+    )
+
+    with col_prev:
+        st.button(
+            "← Previous",
+            on_click=previous_month_page,
+            disabled=(current_page == 0),
+            use_container_width=True,
+            key="monthly_previous"
+        )
+
+    with col_page:
+        st.markdown(
+            f"<div style='text-align:center; padding:8px;'>"
+            f"Page {current_page + 1:,} of {total_pages:,}"
+            f"</div>",
+            unsafe_allow_html=True
+        )
+
+    with col_next:
+        st.button(
+            "Next →",
+            on_click=next_month_page,
+            disabled=(current_page == total_pages - 1),
+            use_container_width=True,
+            key="monthly_next"
+        )
 
 # --------------------------------------------------
 # RECOMMENDATIONS TABLE
