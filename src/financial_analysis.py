@@ -84,7 +84,7 @@ def create_financial_analysis(monthly_revenue, monthly_staff_cost):
 
 
 
-def create_outlet_financial_summary(financial_analysis):
+def create_outlet_financial_summary(financial_analysis, employee_info=None):
     """
     Create financial summary for each outlet.
     """
@@ -99,6 +99,23 @@ def create_outlet_financial_summary(financial_analysis):
         )
         .reset_index()
     )
+
+    if employee_info is not None:
+        headcount_df = (
+            employee_info.groupby("outlet_id")["staff_id"]
+            .nunique()
+            .reset_index(name="headcount")
+        )
+        outlet_financial_summary = pd.merge(
+            outlet_financial_summary,
+            headcount_df,
+            on="outlet_id",
+            how="left"
+        )
+        outlet_financial_summary["avg_cost_per_staff"] = (
+            outlet_financial_summary["monthly_staff_cost"]
+            / outlet_financial_summary["headcount"].replace(0, float("nan"))
+        )
 
     outlet_financial_summary["staff_cost_ratio"] = (
         outlet_financial_summary["monthly_staff_cost"]
@@ -129,7 +146,8 @@ def run_financial_analysis(cleaned_data):
     )
 
     outlet_financial_summary = create_outlet_financial_summary(
-        financial_analysis
+        financial_analysis,
+        cleaned_data["employee_info"]
     )
 
     financial_data = {
